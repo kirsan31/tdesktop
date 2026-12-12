@@ -25,6 +25,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
 
+class QPainter;
+
 enum class SendMediaType;
 class MessageLinksParser;
 struct InlineBotQuery;
@@ -40,6 +42,7 @@ class PhotoMedia;
 struct DrawToReplyRequest;
 struct SendError;
 struct ComposeStash;
+struct LocalDraftAddition;
 } // namespace Data
 
 namespace SendMenu {
@@ -120,6 +123,7 @@ class TopBarWidget;
 class PaysStatus;
 class ContactStatus;
 class BusinessBotStatus;
+class ChannelBarButton;
 class Element;
 class PinnedTracker;
 class TranslateBar;
@@ -140,6 +144,7 @@ class WebpageProcessor;
 class CharactersLimitLabel;
 class PhotoEditSpoilerManager;
 class ComposeAiButton;
+class ComposeAiRewrite;
 class ComposeTooltipManager;
 class RichDraftPreview;
 class StashManager;
@@ -176,6 +181,7 @@ public:
 	void windowShown();
 	[[nodiscard]] bool markingMessagesRead() const;
 	[[nodiscard]] bool markingContentsRead() const;
+	[[nodiscard]] bool countingReads() const;
 	bool skipItemRepaint();
 	void checkActivation();
 
@@ -267,7 +273,7 @@ public:
 	void sendBotCommand(const Bot::SendCommandRequest &request);
 	void hideSingleUseKeyboard(FullMsgId replyToId);
 	bool insertBotCommand(const QString &cmd);
-	void insertTextAtCursor(const QString &text);
+	bool insertTextAtCursor(const QString &text);
 
 	bool eventFilter(QObject *obj, QEvent *e) override;
 
@@ -405,6 +411,7 @@ private:
 	bool cornerButtonsUnreadMayBeShown() override;
 	bool cornerButtonsHas(HistoryView::CornerButtonType type) override;
 
+	[[nodiscard]] bool historyShown() const;
 	[[nodiscard]] bool checkSendPayment(
 		int messagesCount,
 		Api::SendOptions options,
@@ -465,7 +472,8 @@ private:
 		TextWithTags textWithTags,
 		bool useWebPageDraft,
 		Api::SendOptions options,
-		Fn<void()> done);
+		Fn<void()> done,
+		bool fromField = false);
 	void sendRichDraft(
 		std::shared_ptr<const Iv::RichPage> page,
 		Api::SendOptions options);
@@ -477,7 +485,8 @@ private:
 		TextWithEntities text,
 		Api::SendOptions options,
 		Fn<void()> done);
-	void send(Api::SendOptions options);
+	void send(Api::SendOptions options, bool withAiStyle = true);
+	[[nodiscard]] bool interceptSendWithAiStyle(Api::SendOptions options);
 	void sendWithModifiers(Qt::KeyboardModifiers modifiers);
 	void sendScheduled(Api::SendOptions initialOptions);
 	[[nodiscard]] SendMenu::Details sendButtonMenuDetails() const;
@@ -590,6 +599,9 @@ private:
 	void updateDiscardRichDraftVisibility();
 	void updateDiscardRichDraftGeometry();
 	[[nodiscard]] bool canSendAiComposeDirect() const;
+	[[nodiscard]] bool canRewriteWithAiStyle() const;
+	[[nodiscard]] auto createAiRewrite()
+	-> std::unique_ptr<HistoryView::Controls::ComposeAiRewrite>;
 
 	[[nodiscard]] MsgId resolveReplyToTopicRootId();
 	[[nodiscard]] Data::ForumTopic *resolveReplyToTopic();
@@ -660,9 +672,9 @@ private:
 
 	void sendInlineResult(InlineBots::ResultSelected result);
 
-	void drawField(Painter &p, const QRect &rect);
+	void drawField(QPainter &p, const QRect &rect);
 	void paintEditHeader(
-		Painter &p,
+		QPainter &p,
 		const QRect &rect,
 		int left,
 		int top) const;
@@ -725,6 +737,11 @@ private:
 	void clearFieldText(
 		TextUpdateEvents events = 0,
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
+	void restoreFieldText(
+		const TextWithTags &text,
+		int anchor,
+		int position,
+		const QString &insertTextOnCancel);
 	[[nodiscard]] int fieldHeight() const;
 	[[nodiscard]] bool fieldOrDisabledShown() const;
 	[[nodiscard]] bool fieldHasSendText() const;
@@ -740,6 +757,8 @@ private:
 	[[nodiscard]] bool isComposeBoxOpen() const;
 	[[nodiscard]] bool hasEditDraft() const;
 	[[nodiscard]] bool bypassNormalDraftHandling() const;
+	[[nodiscard]] bool localDraftHeld() const;
+	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
 	[[nodiscard]] bool shouldShowRichDraftPreview() const;
 	void clearRichDraft();
 	void migrateFieldToRichEditor();
@@ -937,14 +956,15 @@ private:
 
 	const std::shared_ptr<Ui::SendButton> _send;
 	rpl::event_stream<bool> _sendLockBadge;
+	base::Timer _slowmodeLabelTimer;
 	HistoryView::Controls::ComposeAiButton * const _aiButton = nullptr;
 	Ui::IconButton * const _sendAsFile = nullptr;
 	Ui::IconButton * const _expand = nullptr;
 	Ui::IconButton * const _discardRichDraft = nullptr;
 	object_ptr<Ui::FlatButton> _unblock;
 	object_ptr<Ui::FlatButton> _botStart;
-	object_ptr<Ui::FlatButton> _joinChannel;
-	object_ptr<Ui::FlatButton> _muteUnmute;
+	object_ptr<HistoryView::ChannelBarButton> _joinChannel;
+	object_ptr<HistoryView::ChannelBarButton> _muteUnmute;
 	QPointer<Ui::IconButton> _giftToChannel;
 	QPointer<Ui::IconButton> _directMessage;
 	rpl::lifetime _directMessageLifetime;
@@ -977,6 +997,7 @@ private:
 	bool _cmdStartShown = false;
 	object_ptr<Ui::InputField> _field;
 	std::unique_ptr<HistoryView::Controls::RichDraftPreview> _richDraftPreview;
+	const std::unique_ptr<HistoryView::Controls::ComposeAiRewrite> _aiRewrite;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	std::unique_ptr<Ui::RpWidget> _sendRestriction;
 	using CharactersLimitLabel = HistoryView::Controls::CharactersLimitLabel;
@@ -1020,6 +1041,7 @@ private:
 
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
+	bool _draftHeldByRecording = false;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 	rpl::lifetime _threadFieldVisibleLifetime;

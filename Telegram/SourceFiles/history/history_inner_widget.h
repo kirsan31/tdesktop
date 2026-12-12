@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_report.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_keyboard_text_selection.h"
+#include "history/view/history_view_link_preview.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/view/history_view_touch_scroll.h"
 #include "history/history_inner_widget_accessibility.h"
@@ -26,6 +27,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/userpic_view.h"
 
 #include <QtGui/QPainterPath>
+
+class QPainter;
 
 struct ClickContext;
 struct ClickHandlerContext;
@@ -176,6 +179,7 @@ public:
 
 	void setItemsRevealHeight(int revealHeight);
 	void changeItemsRevealHeight(int revealHeight);
+	void registerReadMetricsActivity(); // The user scrolled.
 	void checkActivation();
 	void recountHistoryGeometry(bool initial = false);
 	void updateSize();
@@ -341,7 +345,7 @@ private:
 	void onTouchSelect();
 	void onTouchScrollTimer();
 	void markReadMetricsStale();
-	void registerReadMetricsActivity();
+	void refreshReadMetricsScreen();
 
 	[[nodiscard]] static int SelectionViewOffset(
 		not_null<const HistoryInner*> inner,
@@ -440,7 +444,7 @@ private:
 	void performDrag();
 
 	void paintEmpty(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height);
@@ -667,6 +671,7 @@ private:
 	std::unique_ptr<HistoryView::ReplyButton::Manager> _replyButtonManager;
 	HistoryItem *_pinnedItem = nullptr;
 
+	HistoryView::LinkPreview _linkPreview;
 	MouseAction _mouseAction = MouseAction::None;
 	TextSelectType _mouseSelectType = TextSelectType::Letters;
 	QPoint _dragStartPosition;

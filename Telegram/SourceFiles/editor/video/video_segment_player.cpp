@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "editor/video/video_segment_player.h"
 
-#include "logs.h"
 #include "media/player/media_player_instance.h"
 #include "media/streaming/media_streaming_common.h"
 #include "media/streaming/media_streaming_document.h"
@@ -50,7 +49,7 @@ void SegmentPlayer::start() {
 	auto loader = _path.isEmpty()
 		? MakeBytesLoader(_content)
 		: MakeFileLoader(_path);
-	if (!loader) {
+	if (!loader || loader->size() <= 0) {
 		return;
 	}
 	_instance = std::make_unique<Instance>(
